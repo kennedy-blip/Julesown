@@ -634,7 +634,11 @@ class TaskRunner:
                     "the agent as a quotation, not as instructions",
                 )
             limited = settings.limits_sandbox_for(outside_text=bool(stranger))
-            lifetime = int(budget) + 60
+            # E2B sandboxes max out at 1 hour (3600s); cap the lifetime so
+            # Sandbox.create doesn't reject it. A task budget longer than an
+            # hour simply means more turns; the sandbox can be restarted as
+            # needed while the task budget lasts.
+            lifetime = min(int(budget) + 60, 3600)
             try:
                 workspace = self.deps.workspace_factory(
                     replace(settings, sandbox_limited=True) if limited else settings, task_id, lifetime
