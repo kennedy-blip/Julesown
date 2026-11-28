@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from starlette.responses import Response
 from starlette.types import Receive, Scope, Send
 
-from ..config import MAX_GUIDELINES_CHARS, Settings, get_settings, platform_seconds_remaining
+from ..config import MAX_GUIDELINES_CHARS, Settings, get_settings
 from ..dependencies import get_runner_deps, get_task_runner
 from ..security import provider_keys, require_access, require_json_body
 from ..services.ci import UNFINISHED_PREFIX
@@ -223,12 +223,13 @@ class TaskResponse(BaseModel):
 # Helpers
 # --------------------------------------------------------------------------- #
 def resolve_budget(settings: Settings) -> float:
-    """Seconds this run may take: the configured budget, capped by what the
-    hosting platform still allows for the current invocation."""
+    """Seconds this run may take: the configured budget.
+
+    Agent tasks run in E2B sandboxes, not on the hosting platform, so the
+    platform's invocation timeout must not limit the agent's execution time.
+    The configured task_budget_seconds is the only limit.
+    """
     budget = float(settings.task_budget_seconds)
-    platform_remaining = platform_seconds_remaining()
-    if platform_remaining is not None:
-        budget = min(budget, platform_remaining - 15.0)
     return max(20.0, budget)
 
 

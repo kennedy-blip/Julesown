@@ -48,9 +48,8 @@ DEFAULT_OPENROUTER_MODEL = "openrouter/free"
 # lists takes its place. They are models NVIDIA offers on a free endpoint and
 # describes as made for agents, coding and tool calls; NVIDIA's own come
 # early, because those stay in its catalogue the longest.
-DEFAULT_NVIDIA_MODEL = "deepseek-ai/deepseek-v4.1-flash"
+DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3-super-120b-a12b"
 NVIDIA_MODEL_PREFERENCES = (
-    "deepseek-ai/deepseek-v4.1-flash",
     "nvidia/nemotron-3-super-120b-a12b",
     "nvidia/nemotron-3-ultra-550b-a55b",
     "minimaxai/minimax-m3.1-flash",
