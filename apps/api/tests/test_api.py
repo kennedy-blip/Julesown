@@ -118,8 +118,8 @@ def test_env_health_ready_and_never_leaks_values(client: TestClient, app_env, mo
         "id": "nvidia",
         "label": "NVIDIA NIM",
         "configured": False,
-        "model": "deepseek-ai/deepseek-v4.1-flash",
-        "models": ["deepseek-ai/deepseek-v4.1-flash", "nvidia/nemotron-3-super-120b-a12b"],
+        "model": "nvidia/nemotron-3-super-120b-a12b",
+        "models": ["nvidia/nemotron-3-super-120b-a12b", "nvidia/nemotron-3-ultra-550b-a55b"],
         "key_variable": "NVIDIA_API_KEY",
         "model_variable": "NVIDIA_MODEL",
     }
