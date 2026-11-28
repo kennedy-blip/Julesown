@@ -102,7 +102,7 @@ DEFAULT_DEEPSEEK_MODEL = "deepseek-flash"
 DEFAULT_MODELS: Dict[str, Tuple[str, ...]] = {
     "groq": (DEFAULT_GROQ_MODEL, "openai/gpt-oss-20b"),
     "gemini": (DEFAULT_GEMINI_MODEL, "gemini-3.5-flash-lite"),
-    "nvidia": (DEFAULT_NVIDIA_MODEL, "nvidia/nemotron-3-super-120b-a12b"),
+    "nvidia": (DEFAULT_NVIDIA_MODEL, "nvidia/nemotron-3-ultra-550b-a55b"),
     "zai": (DEFAULT_ZAI_MODEL, "glm-4.5-flash"),
     "cloudflare": (DEFAULT_CLOUDFLARE_MODEL, "@cf/google/gemma-4-26b-a4b-it"),
     "sambanova": (DEFAULT_SAMBANOVA_MODEL, "gpt-oss-120b"),
