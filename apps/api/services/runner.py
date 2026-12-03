@@ -1062,9 +1062,12 @@ class TaskRunner:
                     except Exception:
                         logger.debug("closing %r failed", resource, exc_info=True)
             # Persist the final task record to GitHub so it survives a
-            # serverless redeployment or restart.
+            # serverless redeployment or restart.  Only on Vercel does the
+            # in-memory store get wiped on redeployment, so only there do we
+            # need to read the latest state from the store.
             try:
-                self._persist_state(task_id, store.get(task_id) or task, emit)
+                if settings.on_vercel:
+                    self._persist_state(task_id, store.get(task_id) or task, emit)
             except Exception:
                 pass  # persistence must never change the outcome of a run
             self._log_outcome(store.get(task_id) or task, deadline.elapsed())
