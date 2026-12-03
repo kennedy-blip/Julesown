@@ -613,6 +613,40 @@ def _recover_from_github(
     }
 
 
+def _recover_from_persisted_state(
+    task_id: str, repository: str, deps: RunnerDeps
+) -> Optional[Dict[str, Any]]:
+    """Read task state that a run persisted to the repository.
+
+    ``TaskRunner._persist_state`` writes the task record as JSON at
+    ``jules-task-state/<task_id>.json`` at git ref ``refs/tags/jules-task-state``
+    in the task's repository.  That file survives a serverless redeployment or
+    restart that wipes the in-memory ``TaskStore``, so a poll that reaches a
+    fresh instance can still find the task and continue it instead of reporting
+    a 404.
+    """
+    slug = parse_repository(repository)
+    settings = get_settings()
+    if settings.github_auth_mode == "none":
+        return None
+    github = deps.github_factory(settings)
+    try:
+        result = github.get_file_contents(
+            slug, f"jules-task-state/{task_id}.json", ref="jules-task-state"
+        )
+        if result is None:
+            return None
+        content, _sha = result
+        try:
+            record = json.loads(content)
+        except ValueError:
+            return None
+        record["recovered"] = True
+        return record
+    finally:
+        github.close()
+
+
 @router.get("/{task_id}", response_model=TaskResponse)
 def get_task_status(
     task_id: str,
@@ -644,6 +678,17 @@ def get_task_status(
             recovered = _recover_from_github(normalized, repository, deps, pull_request)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail={"code": "invalid_request", "message": str(exc)})
+        except GitHubError as exc:
+            raise HTTPException(
+                status_code=502,
+                detail={"code": "github_error", "message": exc.describe()},
+            )
+        if recovered is not None:
+            return recovered
+
+        # Fall back to the task state persisted to the repository during the run.
+        try:
+            recovered = _recover_from_persisted_state(normalized, repository, deps)
         except GitHubError as exc:
             raise HTTPException(
                 status_code=502,

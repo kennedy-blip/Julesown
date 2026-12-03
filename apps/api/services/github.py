@@ -1445,6 +1445,136 @@ class GitHubClient:
             raise incomplete(exc.describe(), exc) from exc
         return {**result, "branch": branch, "commits": 2}
 
+    def get_file_contents(
+        self,
+        slug: str,
+        path: str,
+        *,
+        ref: Optional[str] = None,
+    ) -> Optional[Tuple[str, str]]:
+        """Read a file from the repository.
+
+        ``ref`` (a branch, tag, or commit sha) selects which revision to read;
+        omitted, the default branch is used.
+
+        Returns ``(decoded_content, sha)`` or ``None`` when the file does not exist.
+        """
+        token = self.access_for(slug).token
+        params: Dict[str, Any] = {}
+        if ref is not None:
+            params["ref"] = ref
+        response = self._send(
+            "GET",
+            f"/repos/{slug}/contents/{quote(path, safe='/')}",
+            bearer=token,
+            action=f"reading {path}",
+            params=params,
+        )
+        if response.status_code == 404:
+            return None
+        if response.status_code != 200:
+            raise self._error(response, f"reading {path}")
+        data = response.json()
+        content_b64 = data.get("content")
+        sha = data.get("sha")
+        if content_b64 is None or sha is None:
+            return None
+        return base64.b64decode(content_b64).decode("utf-8"), str(sha)
+
+    def write_file_to_ref(
+        self,
+        slug: str,
+        ref: str,
+        path: str,
+        content: str,
+        message: str,
+    ) -> None:
+        """Write (or update) a file at git ref ``ref`` using the Git Data API.
+
+        Unlike the Contents API, this targets an arbitrary ref and never
+        touches the default branch.  Creates the ref if it does not exist.
+        ``ref`` is a short ref name (e.g. ``jules-task-state``) which is
+        stored under ``refs/tags/`` so it never interferes with branches.
+        """
+        token = self.access_for(slug).token
+
+        # Resolve the base commit: always the default branch head, so each
+        # write creates a self-contained commit holding just the task state.
+        base_sha = self.get_branch_sha(slug, self.get_repository(slug).default_branch)
+        if base_sha is None:
+            raise GitHubError(
+                f"Cannot write {path} to {slug}:{ref}: no base commit found.",
+                code="no_base_commit",
+            )
+
+        # Create a blob for the file content.
+        blob = self._json(
+            "POST",
+            f"/repos/{slug}/git/blobs",
+            bearer=token,
+            action="creating blob",
+            json_body={
+                "content": base64.b64encode(content.encode("utf-8")).decode("ascii"),
+                "encoding": "base64",
+            },
+            ok=(201,),
+        )
+        blob_sha = blob["sha"]
+
+        # Build a tree on top of the base commit.
+        tree = self._json(
+            "POST",
+            f"/repos/{slug}/git/trees",
+            bearer=token,
+            action="creating tree",
+            json_body={
+                "base_tree": base_sha,
+                "tree": [{"path": path, "mode": "100644", "type": "blob", "sha": blob_sha}],
+            },
+            ok=(201,),
+        )
+        tree_sha = tree["sha"]
+
+        # Create a commit on top of the base.
+        commit = self._json(
+            "POST",
+            f"/repos/{slug}/git/commits",
+            bearer=token,
+            action="creating commit",
+            json_body={
+                "message": message,
+                "tree": tree_sha,
+                "parents": [base_sha],
+            },
+            ok=(201,),
+        )
+        commit_sha = commit["sha"]
+
+        # Update or create the ref under refs/tags/.
+        full_ref = f"refs/tags/{ref}"
+        try:
+            self._json(
+                "PATCH",
+                f"/repos/{slug}/git/refs/{quote(full_ref, safe='/')}",
+                bearer=token,
+                action=f"updating ref {full_ref}",
+                json_body={"sha": commit_sha, "force": False},
+                ok=(200,),
+            )
+        except GitHubError as exc:
+            if exc.status_code in (404, 422):
+                # Ref doesn't exist yet: create it.
+                self._json(
+                    "POST",
+                    f"/repos/{slug}/git/refs",
+                    bearer=token,
+                    action=f"creating ref {full_ref}",
+                    json_body={"ref": full_ref, "sha": commit_sha},
+                    ok=(201,),
+                )
+            else:
+                raise
+
     def find_task_commit(self, slug: str, task_id: str, start: Optional[str] = None) -> Optional[Dict[str, Any]]:
         """A commit a task made, found by its ``Task-Id`` trailer.
 

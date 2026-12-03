@@ -27,12 +27,14 @@ work stands, for the follow-up task that finishes it.
 """
 from __future__ import annotations
 
+import base64
+import json
 import logging
 import time
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Dict, List, Optional
 
-from ..config import Settings
+from ..config import Settings, platform_seconds_remaining
 from .agent import AgentOutcome, CodingAgent
 from .ci import (
     CONTINUE_NOTE,
@@ -409,6 +411,54 @@ class TaskRunner:
         self.store = store
         self.deps = deps or default_deps()
 
+    # ------------------------------------------------------------------ #
+    # Persistence: keep task state on GitHub so it survives serverless
+    # redeployment / restart (the in-memory TaskStore is wiped on those).
+    # ------------------------------------------------------------------ #
+    TASK_STATE_REF = "jules-task-state"
+
+    def _state_path(self, task_id: str) -> str:
+        return f"{self.TASK_STATE_REF}/{task_id}.json"
+
+    def _persist_state(self, task_id: str, task: Dict[str, Any], emit) -> None:
+        """Write the task record to the repository so it outlives one server process.
+
+        The file lives at ``jules-task-state/<task_id>.json`` at git ref
+        ``refs/tags/jules-task-state`` in the task's repository - a dedicated
+        tag that never touches the default branch.  A later request that
+        lands on a fresh instance can read it back (see
+        ``_recover_from_persisted_state`` in the router) and continue the
+        task instead of reporting a 404.
+
+        Only persisted when the task has produced or delivered changes, so
+        early failures don't incur Git writes.
+        """
+        if not task.get("changed_files") and task.get("outcome") not in (
+            "pull_request",
+            "pr_updated",
+            "initial_commit",
+        ):
+            return  # nothing meaningful to recover yet
+        slug = task["repository"]
+        settings = self.settings
+        if settings.github_auth_mode == "none":
+            return
+        github = self.deps.github_factory(settings)
+        try:
+            path = self._state_path(task_id)
+            content = json.dumps(task, indent=2)
+            github.write_file_to_ref(
+                slug,
+                self.TASK_STATE_REF,
+                path,
+                content,
+                f"Persist task state for {task_id[:12]}",
+            )
+        except GitHubError as exc:
+            emit("warn", f"Could not persist task state to GitHub: {exc}")
+        finally:
+            github.close()
+
     def run(
         self,
         task_id: str,
@@ -423,7 +473,17 @@ class TaskRunner:
             raise KeyError(task_id)
 
         budget = float(budget_seconds or settings.task_budget_seconds)
-        deadline = Deadline(budget)
+        # Platform time awareness: on serverless platforms (Vercel) the
+        # invocation is killed at a hard limit (300s on Hobby).  Cap this
+        # invocation's deadline to the platform's remaining time minus the
+        # commit reserve, so the agent notices time elapsing and can wrap up
+        # gracefully - committing what it has and marking itself unfinished -
+        # instead of being killed mid-task.  On retries a fresh deadline is
+        # calculated, so the full task budget is still available across runs.
+        platform_remaining = platform_seconds_remaining()
+        if platform_remaining is not None:
+            budget = min(budget, platform_remaining - COMMIT_RESERVE_SECONDS)
+        deadline = Deadline(max(20.0, budget))
         # Every key this run can use - the server's and the ones sent along with
         # the task - is kept out of the log and of error messages.
         redact = Redactor(settings.secret_values())
@@ -997,6 +1057,12 @@ class TaskRunner:
                         resource.close()
                     except Exception:
                         logger.debug("closing %r failed", resource, exc_info=True)
+            # Persist the final task record to GitHub so it survives a
+            # serverless redeployment or restart.
+            try:
+                self._persist_state(task_id, store.get(task_id) or task, emit)
+            except Exception:
+                pass  # persistence must never change the outcome of a run
             self._log_outcome(store.get(task_id) or task, deadline.elapsed())
         return store.get(task_id) or task
 
