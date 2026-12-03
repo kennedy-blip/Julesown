@@ -27,7 +27,6 @@ work stands, for the follow-up task that finishes it.
 """
 from __future__ import annotations
 
-import base64
 import json
 import logging
 import time
@@ -481,6 +480,11 @@ class TaskRunner:
         # instead of being killed mid-task.  On retries a fresh deadline is
         # calculated, so the full task budget is still available across runs.
         platform_remaining = platform_seconds_remaining()
+        if platform_remaining is None and settings.on_vercel:
+            # vercel_runtime may not be importable, but we know Vercel Hobby
+            # kills serverless functions at 300s.  Use a conservative budget
+            # so the agent wraps up before the kill.
+            platform_remaining = 300.0
         if platform_remaining is not None:
             budget = min(budget, platform_remaining - COMMIT_RESERVE_SECONDS)
         deadline = Deadline(max(20.0, budget))
