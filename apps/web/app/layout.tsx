@@ -46,6 +46,13 @@ export default function RootLayout({
         </header>
 
         <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">{children}</main>
+        <script
+          defer
+          src="https://home-beacon.vercel.app/home-beacon.js?v=2.2.0"
+          data-project-id="b772c303-094b-4152-bf90-eb3649f63a09"
+          data-supabase-url="https://suaukmetnxjciwmejofj.supabase.co"
+          data-publishable-key="sb_publishable_nHxMdQ3LWqSOVOjxZHDWhQ_T8f0uZO-"
+        />
       </body>
     </html>
   );
